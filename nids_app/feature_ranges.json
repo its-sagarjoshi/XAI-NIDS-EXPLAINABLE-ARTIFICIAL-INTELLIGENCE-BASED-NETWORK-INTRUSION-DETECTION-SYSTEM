@@ -1,0 +1,284 @@
+{
+ "Fwd Act Data Pkts": {
+  "min": 0,
+  "mean": 3.925088,
+  "max": 8380,
+  "unit": "packets"
+ },
+ "Fwd Seg Size Min": {
+  "min": 0,
+  "mean": 23.07337,
+  "max": 44,
+  "unit": "bytes"
+ },
+ "Bwd Pkt Len Std": {
+  "min": 0,
+  "mean": 179.6909,
+  "max": 1494.525,
+  "unit": "bytes"
+ },
+ "RST Flag Cnt": {
+  "min": 0,
+  "mean": 0.3667734,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Fwd Header Len": {
+  "min": 0,
+  "mean": 204.7039,
+  "max": 1791260,
+  "unit": "bytes"
+ },
+ "Bwd Pkt Len Mean": {
+  "min": 0,
+  "mean": 108.5525,
+  "max": 1844.059,
+  "unit": "bytes"
+ },
+ "Dst Port": {
+  "min": 0,
+  "mean": 4662.984,
+  "max": 65534,
+  "unit": "port number"
+ },
+ "PSH Flag Cnt": {
+  "min": 0,
+  "mean": 0.64353,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Fwd IAT Std": {
+  "min": 0,
+  "mean": 546728.9,
+  "max": 79600000,
+  "unit": "microseconds"
+ },
+ "Tot Bwd Pkts": {
+  "min": 0,
+  "mean": 7.391579,
+  "max": 69241,
+  "unit": "packets"
+ },
+ "Bwd Pkts/s": {
+  "min": 0,
+  "mean": 2888.834,
+  "max": 2000000,
+  "unit": "packets/s"
+ },
+ "Pkt Len Var": {
+  "min": 0,
+  "mean": 43085.59,
+  "max": 1652619,
+  "unit": "bytes^2"
+ },
+ "TotLen Fwd Pkts": {
+  "min": 0,
+  "mean": 610.5174,
+  "max": 9789747,
+  "unit": "bytes"
+ },
+ "Protocol": {
+  "min": 0,
+  "mean": 6.865734,
+  "max": 17,
+  "unit": "IP protocol no. (6=TCP, 17=UDP)"
+ },
+ "Bwd Header Len": {
+  "min": 0,
+  "mean": 198.1476,
+  "max": 1384832,
+  "unit": "bytes"
+ },
+ "Fwd PSH Flags": {
+  "min": 0,
+  "mean": 0.01964981,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Fwd Pkt Len Max": {
+  "min": 0,
+  "mean": 240.7187,
+  "max": 1880,
+  "unit": "bytes"
+ },
+ "Tot Fwd Pkts": {
+  "min": 1,
+  "mean": 7.484463,
+  "max": 35067,
+  "unit": "packets"
+ },
+ "Init Bwd Win Byts": {
+  "min": -1,
+  "mean": 4145.409,
+  "max": 65535,
+  "unit": "bytes (-1 = none)"
+ },
+ "TotLen Bwd Pkts": {
+  "min": 0,
+  "mean": 2371.903,
+  "max": 101000000,
+  "unit": "bytes"
+ },
+ "Pkt Len Mean": {
+  "min": 0,
+  "mean": 76.06219,
+  "max": 1454.275,
+  "unit": "bytes"
+ },
+ "Bwd IAT Min": {
+  "min": 0,
+  "mean": 124971.6,
+  "max": 119464300,
+  "unit": "microseconds"
+ },
+ "Init Fwd Win Byts": {
+  "min": -1,
+  "mean": 9522.213,
+  "max": 65535,
+  "unit": "bytes (-1 = none)"
+ },
+ "URG Flag Cnt": {
+  "min": 0,
+  "mean": 0.02899625,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Fwd Pkt Len Min": {
+  "min": 0,
+  "mean": 3.673285,
+  "max": 1460,
+  "unit": "bytes"
+ },
+ "Active Min": {
+  "min": 0,
+  "mean": 76987.48,
+  "max": 114000000,
+  "unit": "microseconds"
+ },
+ "ACK Flag Cnt": {
+  "min": 0,
+  "mean": 0.2641404,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Flow Byts/s": {
+  "min": 0,
+  "mean": 95079.42,
+  "max": 357000000,
+  "unit": "bytes/s"
+ },
+ "Bwd Pkt Len Max": {
+  "min": 0,
+  "mean": 474.4228,
+  "max": 2920,
+  "unit": "bytes"
+ },
+ "Flow IAT Max": {
+  "min": 1,
+  "mean": 3667569,
+  "max": 120000000,
+  "unit": "microseconds"
+ },
+ "Flow Duration": {
+  "min": 1,
+  "mean": 6680749,
+  "max": 119999900,
+  "unit": "microseconds"
+ },
+ "Bwd IAT Tot": {
+  "min": 0,
+  "mean": 4052789,
+  "max": 120000000,
+  "unit": "microseconds"
+ },
+ "FIN Flag Cnt": {
+  "min": 0,
+  "mean": 0.003290262,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Fwd Pkt Len Std": {
+  "min": 0,
+  "mean": 82.38832,
+  "max": 1329.361,
+  "unit": "bytes"
+ },
+ "Fwd URG Flags": {
+  "min": 0,
+  "mean": 0.001413858,
+  "max": 1,
+  "unit": "flag (0/1)"
+ },
+ "Down/Up Ratio": {
+  "min": 0,
+  "mean": 0.6002172,
+  "max": 119,
+  "unit": "ratio (integer)"
+ },
+ "Bwd IAT Max": {
+  "min": 0,
+  "mean": 1532532,
+  "max": 120000000,
+  "unit": "microseconds"
+ },
+ "Flow IAT Std": {
+  "min": 0,
+  "mean": 573255.6,
+  "max": 80400000,
+  "unit": "microseconds"
+ },
+ "Fwd Pkt Len Mean": {
+  "min": 0,
+  "mean": 52.93642,
+  "max": 1460,
+  "unit": "bytes"
+ },
+ "Flow IAT Mean": {
+  "min": 0.4,
+  "mean": 2147906,
+  "max": 120000000,
+  "unit": "microseconds"
+ },
+ "Active Mean": {
+  "min": 0,
+  "mean": 108901,
+  "max": 114000000,
+  "unit": "microseconds"
+ },
+ "Flow Pkts/s": {
+  "min": 0.016702,
+  "mean": 14632.38,
+  "max": 3000000,
+  "unit": "packets/s"
+ },
+ "Bwd IAT Std": {
+  "min": 0,
+  "mean": 566874.2,
+  "max": 79700000,
+  "unit": "microseconds"
+ },
+ "Bwd IAT Mean": {
+  "min": 0,
+  "mean": 474376.8,
+  "max": 119464300,
+  "unit": "microseconds"
+ },
+ "Bwd Pkt Len Min": {
+  "min": 0,
+  "mean": 9.006519,
+  "max": 859,
+  "unit": "bytes"
+ },
+ "Active Std": {
+  "min": 0,
+  "mean": 47678.57,
+  "max": 65000000,
+  "unit": "microseconds"
+ },
+ "Idle Std": {
+  "min": 0,
+  "mean": 92243.01,
+  "max": 45600000,
+  "unit": "microseconds"
+ }
+}
