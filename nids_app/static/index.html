@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XAI-NIDS | Explainable Network Intrusion Detection</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"></div>
+    <div><h1>XAI-NIDS</h1><p>Explainable Network Intrusion Detection</p></div>
+  </div>
+  <nav class="tabs" id="mainTabs">
+    <button class="active" data-view="dash">Dashboard</button>
+    <button data-view="history">Sessions</button>
+  </nav>
+  <div class="top-actions">
+    <span id="statusPill" class="pill idle">Idle</span>
+    <button id="settingsBtn" class="ghost" title="Settings">Settings</button>
+    <button id="themeBtn" class="ghost" title="Switch dark / light mode">Light mode</button>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= DASHBOARD ======================= -->
+  <section id="view-dash">
+    <div id="reviewBanner" class="banner" hidden>
+      <span id="reviewText"></span>
+      <button id="backLive" class="small">Back to live view</button>
+    </div>
+
+    <div class="card controls">
+      <div class="mode-switch" id="modeSwitch">
+        <button class="active" data-mode="live">Live capture</button>
+        <button data-mode="replay">Replay demo</button>
+      </div>
+
+      <div class="fields" id="liveFields">
+        <label>Network interface
+          <select id="ifaceSel"></select>
+        </label>
+        <label>Close idle flows after
+          <span class="inline"><input type="number" id="idleLive" value="10" min="2" max="120"> s</span>
+        </label>
+        <label class="check"><input type="checkbox" id="ipv6Live"> Include IPv6</label>
+      </div>
+
+      <div class="fields" id="replayFields" hidden>
+        <label>Source type
+          <select id="srcType"><option value="csv">Dataset flows (CSV)</option><option value="pcap">Packet recording (pcap)</option></select>
+        </label>
+        <label>File
+          <select id="srcFile"></select>
+        </label>
+        <label>Speed
+          <select id="speedSel"></select>
+        </label>
+        <label id="limitWrap">Max flows
+          <input type="number" id="limitIn" value="500" min="10" max="100000">
+        </label>
+        <label class="check" id="shuffleWrap"><input type="checkbox" id="shuffleIn" checked> Shuffle</label>
+        <label class="upload small-btn">Upload file<input type="file" id="uploadIn" hidden></label>
+      </div>
+
+      <div class="actions">
+        <button id="startBtn" class="primary">Start capturing</button>
+        <button id="stopBtn" class="danger" disabled>Stop</button>
+      </div>
+      <p class="hint" id="controlHint"></p>
+    </div>
+
+    <div class="kpis" id="kpis">
+      <div class="kpi"><span>Flows</span><b id="kFlows">0</b></div>
+      <div class="kpi alert"><span>Alerts</span><b id="kAlerts">0</b></div>
+      <div class="kpi warn"><span>Uncertain</span><b id="kUnc">0</b></div>
+      <div class="kpi good"><span>Normal</span><b id="kNormal">0</b></div>
+      <div class="kpi"><span>Elapsed</span><b id="kTime">00:00</b></div>
+      <div class="kpi" id="kpiLast"><span id="kLastLabel">Packets seen</span><b id="kLast">0</b></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card"><h3>Flows over time</h3><div class="chart-box"><canvas id="timeChart"></canvas></div></div>
+      <div class="card"><h3>Predicted classes</h3><div class="chart-box"><canvas id="classChart"></canvas></div></div>
+    </div>
+
+    <div class="card">
+      <div class="table-head">
+        <h3>Flow feed</h3>
+        <div class="filters">
+          <div class="seg" id="statusFilter">
+            <button class="active" data-f="all">All</button>
+            <button data-f="alert">Alerts</button>
+            <button data-f="uncertain">Uncertain</button>
+            <button data-f="normal">Normal</button>
+          </div>
+          <input id="searchIn" type="search" placeholder="Search IP, port, class ...">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="flowTable">
+          <thead><tr>
+            <th>Time</th><th>Status</th><th>Prediction</th><th>Confidence</th><th>Source</th><th>Destination</th>
+            <th>Proto</th><th>Pkts (out/in)</th><th>Bytes (out/in)</th><th>Duration</th><th>Ended by</th><th class="tl-col">True label</th>
+          </tr></thead>
+          <tbody id="flowBody"></tbody>
+        </table>
+      </div>
+      <div class="table-foot"><span id="tableInfo"></span><button id="moreBtn" class="small" hidden>Show more</button></div>
+    </div>
+  </section>
+
+  <!-- ======================= HISTORY ======================= -->
+  <section id="view-history" hidden>
+    <div class="card">
+      <div class="table-head"><h3>Saved sessions</h3><button id="refreshHist" class="small">Refresh</button></div>
+      <p class="hint">Every time you press Start, a new session folder is created in <code id="sessionsPath">sessions/</code>.</p>
+      <div class="table-wrap">
+        <table id="histTable">
+          <thead><tr><th>Started</th><th>Mode</th><th>Source</th><th>Duration</th><th>Flows</th><th>Attacks predicted</th><th>Status</th><th></th></tr></thead>
+          <tbody id="histBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer>Only monitor networks you own or are authorised to monitor. Predictions are model estimates, not proof of an attack.</footer>
+</main>
+
+<!-- ======================= DETAIL DRAWER ======================= -->
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head"><h2>Why this prediction?</h2><button id="drawerClose" class="ghost">Close</button></div>
+  <div id="drawerBody" class="drawer-body"></div>
+</aside>
+<div id="scrim" class="scrim" hidden></div>
+
+<!-- ======================= SETTINGS ======================= -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label class="block">Alert confidence threshold: <b id="thrVal">80%</b>
+      <input type="range" id="thrRange" min="50" max="99" value="80">
+    </label>
+    <p class="hint">A flow predicted as an attack becomes an <b>Alert</b> only if the model's confidence reaches this value.
+      Below it the flow is shown as <b>Uncertain</b>. Raise it to reduce false alarms on normal traffic.</p>
+    <div class="actions"><button id="settingsClose" class="primary">Done</button></div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

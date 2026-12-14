@@ -13,3 +13,4 @@ env/
 
 # Large packet captures & raw datasets (keep small sample files if needed)
 *.csv
+sessions/

@@ -1,3 +1,5 @@
+fastapi
+uvicorn
 streamlit>=1.50
 xgboost
 shap
@@ -6,3 +8,4 @@ pandas
 numpy
 matplotlib
 joblib
+scapy
