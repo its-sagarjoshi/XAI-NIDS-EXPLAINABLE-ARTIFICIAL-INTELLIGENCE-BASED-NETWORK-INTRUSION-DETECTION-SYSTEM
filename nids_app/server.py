@@ -15,8 +15,9 @@ Modes
     pcap  - replay a recorded .pcap/.pcapng file as if it were live
     csv   - replay flow records (e.g. held-out test flows exported from the notebook) as if they were live
 
-The server only listens on 127.0.0.1, rejects foreign Host headers, and requires a custom header on every
-state-changing request (protection against other websites poking the local API).
+By default, the server binds to 0.0.0.0 and reads PORT from the environment (default 8000),
+rejects untrusted Host headers via TrustedHostMiddleware, and requires X-NIDS: 1 on
+state-changing requests.
 """
 import argparse
 import csv
@@ -519,10 +520,16 @@ def interface_list():
     return out
 
 
+def parse_allowed_hosts():
+    raw = os.environ.get("ALLOWED_HOSTS", "127.0.0.1,localhost,testserver,.onrender.com")
+    hosts = [h.strip() for h in raw.split(",") if h.strip()]
+    return hosts or ["127.0.0.1", "localhost", "testserver", ".onrender.com"]
+
+
 def create_app(model_dir="outputs", data_dir="."):
     engine = Engine(model_dir, data_dir)
     app = FastAPI(title="XAI-NIDS", docs_url=None, redoc_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=parse_allowed_hosts())
 
     @app.middleware("http")
     async def csrf_guard(request: Request, call_next):
@@ -634,10 +641,13 @@ def create_app(model_dir="outputs", data_dir="."):
 
 
 def main():
+    default_port = int(os.environ.get("PORT", 8000))
+    default_host = os.environ.get("HOST", "0.0.0.0")
     ap = argparse.ArgumentParser(description="XAI-NIDS web dashboard")
     ap.add_argument("--model-dir", default="outputs", help="folder with xgb_nids.json, label_encoder.pkl, feature_names.pkl")
     ap.add_argument("--data-dir", default=".", help="folder where sessions/, demo/ and pcaps/ are kept")
-    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--host", default=default_host, help="bind host (default: 0.0.0.0 or $HOST)")
+    ap.add_argument("--port", type=int, default=default_port, help="bind port (default: $PORT or 8000)")
     args = ap.parse_args()
 
     import uvicorn
@@ -647,7 +657,7 @@ def main():
     print("  Live capture:        %s" % ("enabled (running as administrator)" if root else
                                         "DISABLED - restart with sudo to capture packets (replay demos still work)"))
     print("  Sessions are saved in: %s\n" % (Path(args.data_dir).resolve() / "sessions"))
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
