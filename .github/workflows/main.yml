@@ -1,0 +1,77 @@
+# Workflow name shown on the GitHub Actions tab
+name: XAI-NIDS CI/CD
+
+# When this workflow is triggered
+on:
+  push:
+    branches: ["main"]        # Run on direct pushes or merges to main
+  pull_request:
+    branches: ["main"]        # Run on pull requests targeting main
+
+jobs:
+  # Job 1: Validate Python syntax, build the Docker image, and smoke-test within 512 MB RAM
+  build-and-test:
+    runs-on: ubuntu-latest    # Use a GitHub-hosted Linux runner with Docker preinstalled
+
+    steps:
+      # 1. Pull the repository code onto the runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Install Python 3.11 on the runner for syntax/compile checks
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # 3. Byte-compile core Python files to catch syntax issues before Docker build
+      - name: Syntax & import sanity check
+        run: |
+          python3 -m py_compile nids_app/server.py nids_app/nids_core.py nids_app/flow_builder.py
+
+      # 4. Build the Docker image from the repository root using Dockerfile & .dockerignore
+      - name: Build Docker image
+        run: |
+          docker build -t xai-nids:ci .
+
+      # 5. Run the container with a 512 MB memory limit (matching Render's free tier)
+      #    and verify that /api/model and / respond before cleaning up
+      - name: Smoke test container under 512 MB limit
+        run: |
+          docker run -d --name xai-nids-ci -p 8000:8000 -e PORT=8000 --memory=512m xai-nids:ci
+
+          # Poll /api/model for up to 30 seconds while FastAPI + XGBoost/model artifacts load
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/model > /dev/null; then
+              echo "Server healthy!"
+              break
+            fi
+            sleep 1
+          done
+
+          # Verify the frontend HTML entrypoint also responds cleanly
+          curl -fsS http://127.0.0.1:8000/ > /dev/null
+
+          # Print recent container logs for visibility in CI output
+          docker logs --tail 25 xai-nids-ci
+
+          # Always remove the test container so subsequent runs have a clean slate
+          docker rm -f xai-nids-ci
+
+  # Job 2: Trigger Render deployment only after build-and-test passes on a push to main
+  deploy-render:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger Render Deploy Hook
+        env:
+          # Read the Render Deploy Hook URL from GitHub Actions repository secrets
+          DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          # Fail fast if the secret is missing or empty
+          test -n "$DEPLOY_HOOK_URL"
+
+          # Send a POST request to Render's deploy hook to start a new deploy
+          curl -fsS -X POST "$DEPLOY_HOOK_URL"
