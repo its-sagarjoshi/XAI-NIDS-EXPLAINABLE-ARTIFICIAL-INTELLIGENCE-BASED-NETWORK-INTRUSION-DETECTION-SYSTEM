@@ -10,3 +10,5 @@ An interactive Network Intrusion Detection System powered by **XGBoost** and **S
 
 ## Features
 
+##Demo
+https://nids-zg5j.onrender.com/
