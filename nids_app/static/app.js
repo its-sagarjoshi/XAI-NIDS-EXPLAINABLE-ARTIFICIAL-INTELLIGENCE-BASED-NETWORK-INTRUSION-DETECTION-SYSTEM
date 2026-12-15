@@ -2,7 +2,7 @@
 /* =====================================================================================
    XAI-NIDS dashboard
    - polls the Python backend for finished flows (every second while a session runs)
-   - classes: Benign = normal; attack with confidence >= threshold = alert; attack below = uncertain
+   - classes: Benign = normal; attack with confidence >= threshold = alert; attack below = uncertain.       
    ===================================================================================== */
 
 const $ = (s, r = document) => r.querySelector(s);
