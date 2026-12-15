@@ -1,77 +1,92 @@
-# Workflow name shown on the GitHub Actions tab
+# Display name of this workflow in the GitHub Actions tab
 name: XAI-NIDS CI/CD
 
-# When this workflow is triggered
+# Events that automatically trigger this workflow
 on:
   push:
-    branches: ["main"]        # Run on direct pushes or merges to main
+    branches:
+      - main                  # Run whenever commits are pushed (or merged) to main
   pull_request:
-    branches: ["main"]        # Run on pull requests targeting main
+    branches:
+      - main                  # Run whenever a pull request targets main
 
 jobs:
-  # Job 1: Validate Python syntax, build the Docker image, and smoke-test within 512 MB RAM
+  # Job 1: Verify Python syntax, build the Docker image, and smoke-test within 512 MB RAM
   build-and-test:
-    runs-on: ubuntu-latest    # Use a GitHub-hosted Linux runner with Docker preinstalled
+    runs-on: ubuntu-latest    # GitHub-hosted Linux runner with Docker preinstalled
 
     steps:
-      # 1. Pull the repository code onto the runner
+      # Download a copy of your repository code onto the runner
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      # 2. Install Python 3.11 on the runner for syntax/compile checks
+      # Install Python 3.11 so we can run syntax/compile checks before building the image
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
-      # 3. Byte-compile core Python files to catch syntax issues before Docker build
-      - name: Syntax & import sanity check
+      # Byte-compile core application modules to catch syntax errors early
+      - name: Compile Python source files
         run: |
           python3 -m py_compile nids_app/server.py nids_app/nids_core.py nids_app/flow_builder.py
 
-      # 4. Build the Docker image from the repository root using Dockerfile & .dockerignore
+      # Build the Docker image using the root Dockerfile and .dockerignore
       - name: Build Docker image
         run: |
           docker build -t xai-nids:ci .
 
-      # 5. Run the container with a 512 MB memory limit (matching Render's free tier)
-      #    and verify that /api/model and / respond before cleaning up
-      - name: Smoke test container under 512 MB limit
+      # Run the built container with a 512 MB memory limit (matching Render's free tier)
+      # and confirm the API and frontend respond before tearing down the test container
+      - name: Smoke test container under 512 MB memory limit
         run: |
+          # Start container detached (-d) with explicit PORT and 512 MB cap
           docker run -d --name xai-nids-ci -p 8000:8000 -e PORT=8000 --memory=512m xai-nids:ci
 
-          # Poll /api/model for up to 30 seconds while FastAPI + XGBoost/model artifacts load
+          # Poll /api/model up to 30 times (1s each) until FastAPI + model artifacts finish loading
+          healthy=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/api/model > /dev/null; then
-              echo "Server healthy!"
+              echo "API is healthy on attempt $i"
+              healthy=1
               break
             fi
             sleep 1
           done
 
-          # Verify the frontend HTML entrypoint also responds cleanly
+          # Fail the step explicitly if the server never became healthy within 30 seconds
+          if [ "$healthy" -ne 1 ]; then
+            echo "Container failed health check; printing logs:"
+            docker logs xai-nids-ci || true
+            docker rm -f xai-nids-ci || true
+            exit 1
+          fi
+
+          # Verify the main HTML dashboard route returns HTTP 200
           curl -fsS http://127.0.0.1:8000/ > /dev/null
 
-          # Print recent container logs for visibility in CI output
+          # Show recent container logs and remove the temporary container
           docker logs --tail 25 xai-nids-ci
-
-          # Always remove the test container so subsequent runs have a clean slate
           docker rm -f xai-nids-ci
 
-  # Job 2: Trigger Render deployment only after build-and-test passes on a push to main
+  # Job 2: Trigger Render deployment only after build-and-test succeeds on a push to main
   deploy-render:
-    needs: build-and-test
+    needs: build-and-test     # Wait until Job 1 passes completely
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
       - name: Trigger Render Deploy Hook
         env:
-          # Read the Render Deploy Hook URL from GitHub Actions repository secrets
+          # Pull the secret from GitHub's repository secrets into a shell variable
           DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          # Fail fast if the secret is missing or empty
-          test -n "$DEPLOY_HOOK_URL"
+          # Ensure the secret was actually provided and isn't blank
+          if [ -z "$DEPLOY_HOOK_URL" ]; then
+            echo "ERROR: RENDER_DEPLOY_HOOK_URL secret is empty or missing."
+            exit 1
+          fi
 
-          # Send a POST request to Render's deploy hook to start a new deploy
+          # Send an HTTP POST to Render's deploy hook URL to start a new build & deploy
           curl -fsS -X POST "$DEPLOY_HOOK_URL"
+          echo "Render deploy triggered successfully."
