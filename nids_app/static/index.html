@@ -35,9 +35,11 @@
     <div class="card controls">
       <div class="mode-switch" id="modeSwitch">
         <button class="active" data-mode="live">Live capture</button>
+        <button data-mode="import">Import data</button>
         <button data-mode="replay">Replay demo</button>
       </div>
 
+      <!-- ---- live ---- -->
       <div class="fields" id="liveFields">
         <label>Network interface
           <select id="ifaceSel"></select>
@@ -48,6 +50,7 @@
         <label class="check"><input type="checkbox" id="ipv6Live"> Include IPv6</label>
       </div>
 
+      <!-- ---- replay (original demo mode) ---- -->
       <div class="fields" id="replayFields" hidden>
         <label>Source type
           <select id="srcType"><option value="csv">Dataset flows (CSV)</option><option value="pcap">Packet recording (pcap)</option></select>
@@ -65,12 +68,62 @@
         <label class="upload small-btn">Upload file<input type="file" id="uploadIn" hidden></label>
       </div>
 
+      <!-- ---- import existing data ---- -->
+      <div class="import" id="importFields" hidden>
+        <div class="drop" id="dropZone" tabindex="0">
+          <div><b>Drop a file here</b> or <label class="link">browse<input type="file" id="importUpload" hidden multiple></label></div>
+          <span>Flow tables: CSV, TSV, JSON, JSON-lines, XLSX, Parquet (also .gz) &nbsp;|&nbsp; Packet recordings: .pcap, .pcapng</span>
+        </div>
+        <div class="fields">
+          <label>File to analyse
+            <select id="impFile"></select>
+          </label>
+          <button id="impRefresh" class="small" title="Re-read the list of files">Refresh</button>
+          <button id="impDelete" class="small" title="Delete the selected file from the server">Remove file</button>
+        </div>
+        <div class="fields" id="impDataOpts">
+          <label>Time unit in file
+            <select id="impUnit">
+              <option value="us">microseconds (CIC datasets)</option>
+              <option value="ms">milliseconds</option>
+              <option value="s">seconds</option>
+            </select>
+          </label>
+          <label>If features are missing
+            <select id="impFill">
+              <option value="none">Do not analyse the file</option>
+              <option value="zero">Fill with neutral values</option>
+              <option value="mean">Fill with training average</option>
+            </select>
+          </label>
+          <label>Label column
+            <select id="impLabel"><option value="">Auto-detect</option></select>
+          </label>
+          <label>Max flows
+            <input type="number" id="impLimit" value="20000" min="10" max="100000">
+          </label>
+        </div>
+        <div class="fields">
+          <label>Playback
+            <select id="impSpeed"></select>
+          </label>
+          <label class="check" id="impIpv6Wrap" hidden><input type="checkbox" id="impIpv6"> Include IPv6</label>
+        </div>
+        <div id="impPreview" class="preview" hidden></div>
+      </div>
+
       <div class="actions">
         <button id="startBtn" class="primary">Start capturing</button>
         <button id="stopBtn" class="danger" disabled>Stop</button>
       </div>
+      <div id="progressWrap" class="progress" hidden><i id="progressBar"></i><span id="progressText"></span></div>
       <p class="hint" id="controlHint"></p>
     </div>
+
+    <details id="prepCard" class="card prep" hidden>
+      <summary>Data preparation report</summary>
+      <div id="prepBody"></div>
+    </details>
 
     <div class="kpis" id="kpis">
       <div class="kpi"><span>Flows</span><b id="kFlows">0</b></div>
@@ -86,6 +139,11 @@
       <div class="card"><h3>Predicted classes</h3><div class="chart-box"><canvas id="classChart"></canvas></div></div>
     </div>
 
+    <details id="evalCard" class="card prep" hidden>
+      <summary>Evaluation against the true labels in your data</summary>
+      <div id="evalBody"></div>
+    </details>
+
     <div class="card">
       <div class="table-head">
         <h3>Flow feed</h3>
@@ -97,6 +155,8 @@
             <button data-f="normal">Normal</button>
           </div>
           <input id="searchIn" type="search" placeholder="Search IP, port, class ...">
+          <button id="exportView" class="small" title="Download the flows currently shown as CSV">Export view</button>
+          <a id="exportFull" class="small linkbtn" href="#" hidden>Full session CSV</a>
         </div>
       </div>
       <div class="table-wrap">

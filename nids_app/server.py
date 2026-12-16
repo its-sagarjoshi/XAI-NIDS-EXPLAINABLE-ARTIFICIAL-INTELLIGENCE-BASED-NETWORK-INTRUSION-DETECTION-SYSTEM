@@ -14,6 +14,8 @@ Modes
     live  - capture packets from a network interface (needs sudo)
     pcap  - replay a recorded .pcap/.pcapng file as if it were live
     csv   - replay flow records (e.g. held-out test flows exported from the notebook) as if they were live
+    import- analyse EXISTING data (CSV/TSV/JSON/JSON-lines/XLSX/Parquet, other tools' column names) after it has
+            been converted into the 47 model features by data_adapter.py
 
 By default, the server binds to 0.0.0.0 and reads PORT from the environment (default 8000),
 rejects untrusted Host headers via TrustedHostMiddleware, and requires X-NIDS: 1 on
@@ -45,6 +47,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow_builder as fb                      # noqa: E402
 from nids_core import NIDSModel                # noqa: E402
+import data_adapter as da                      # noqa: E402
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_\-]+$")
 SAFE_FILE = re.compile(r"^[A-Za-z0-9_\-. ]+$")
@@ -52,6 +55,10 @@ MAX_UPLOAD = 500 * 1024 * 1024                 # 500 MB
 MEM_FEATURE_ROWS = 50_000                      # keep raw features in RAM for the latest N flows
 CSV_SPEED = {"slow": 0.5, "normal": 0.15, "fast": 0.03, "max": 0.0}       # seconds between flows
 PCAP_SPEED = {"1x": 1.0, "10x": 10.0, "50x": 50.0, "max": 0.0}
+IMPORT_QUEUE_LIMIT = 2000                      # back-pressure: never hold more than this many unclassified rows in RAM
+# Upper limit of flows per import. Each flow costs roughly 1 KB of RAM while a session is open, so the default
+# suits small (512 MB) servers; raise it with the IMPORT_MAX_FLOWS environment variable on bigger instances.
+IMPORT_MAX_FLOWS = int(os.environ.get("IMPORT_MAX_FLOWS", 100_000))
 
 
 def give_to_user(path):
@@ -80,7 +87,8 @@ class Engine:
         self.sessions_dir = self.data_dir / "sessions"
         self.demo_dir = self.data_dir / "demo"
         self.pcap_dir = self.data_dir / "pcaps"
-        for d in (self.sessions_dir, self.demo_dir, self.pcap_dir):
+        self.import_dir = self.data_dir / "imports"
+        for d in (self.sessions_dir, self.demo_dir, self.pcap_dir, self.import_dir):
             d.mkdir(parents=True, exist_ok=True)
             give_to_user(d)
         self.csv_cols = (["Time", "Flow ID", "Src IP", "Src Port", "Dst IP", "Start Time", "End Reason"]
@@ -111,6 +119,9 @@ class Engine:
         self.worker = None
         self.supervisor = None
         self.sniffer = None
+        self.progress = None             # {"done": n, "total": m} for imports
+        self.prep_report = None          # data-preparation statistics for imports
+        self.extra = {}
 
     # ------------------------------------------------------------------ sessions
     def _begin_session(self, mode, source, extra=None):
@@ -224,11 +235,13 @@ class Engine:
         now = time.time()
         with self.lock:
             for r, p, vec in zip(rows, proba, Xv.values):
+                t_src = r.get("_t")
+                t_row = float(t_src) if t_src is not None and np.isfinite(t_src) else now
                 k = int(p.argmax())
                 seq = len(self.flows)
                 full = {c: r.get(c, "") for c in ("Flow ID", "Src IP", "Src Port", "Dst IP", "Start Time", "End Reason")}
                 full.update({f: float(v) for f, v in zip(feats, vec)})
-                full.update({"Time": round(now, 3), "Prediction": self.classes[k], "Confidence": round(float(p[k]), 5),
+                full.update({"Time": round(t_row, 3), "Prediction": self.classes[k], "Confidence": round(float(p[k]), 5),
                              "True Label": r.get("True Label", "")})
                 full.update({f"P({c})": round(float(pp), 5) for c, pp in zip(self.classes, p)})
                 if self.csv_writer:
@@ -385,6 +398,67 @@ class Engine:
         self._launch(producer)
         return sid
 
+    def start_import(self, name, speed, limit, time_unit, fill, label_col):
+        """Analyse an existing data file: convert it to the 47 model features, then classify every row."""
+        path = self.import_dir / name
+        if not SAFE_FILE.match(name) or Path(name).name != name or not path.is_file():
+            raise HTTPException(404, "file not found in the imports folder")
+        if time_unit not in da.TIME_FACTORS or fill not in ("none", "zero", "mean"):
+            raise HTTPException(400, "bad time unit or fill option")
+        report = da.inspect_file(str(path), self.features, self.nids.ranges, self.classes,
+                                 time_unit=time_unit, fill=fill, label_col=label_col or None)
+        if not report.get("can_import"):
+            raise HTTPException(400, report.get("blocking") or "This file cannot be imported.")
+        columns = next(da.iter_chunks(str(path), chunksize=10, nrows=10)).columns
+        plan = da.Plan(columns, self.features, self.classes, label_override=label_col or None)
+        prep = da.Prep(plan, self.nids.ranges, self.classes, time_unit=time_unit, fill=fill)
+        est = report.get("rows_estimate")
+        total = min(limit, est) if est else limit
+        delay = CSV_SPEED.get(speed, 0.0)
+        sid = self._begin_session("import", name, {"speed": speed, "time_unit": time_unit, "fill": fill,
+                                                   "limit": limit, "format": report.get("format")})
+        self.progress = {"done": 0, "total": int(total)}
+        self.prep_report = prep.report()
+
+        def producer():
+            done = 0
+            for chunk in da.iter_chunks(str(path), chunksize=5000):
+                if self.stop_event.is_set() or done >= limit:
+                    break
+                X, meta, labels = prep.transform(chunk)
+                recs = X.to_dict("records")
+                metas = meta.to_dict("records") if len(meta.columns) else [{}] * len(recs)
+                labs = labels.tolist() if labels is not None else [None] * len(recs)
+                for rec, m, lab in zip(recs, metas, labs):
+                    if self.stop_event.is_set() or done >= limit:
+                        break
+                    row = dict(rec)
+                    for k in ("Src IP", "Dst IP", "Src Port", "Flow ID"):
+                        if k in m and pd.notna(m[k]):
+                            row[k] = m[k]
+                    ts = m.get("Timestamp")
+                    if ts is not None and pd.notna(ts):
+                        row["_t"], row["Start Time"] = float(ts), float(ts)
+                    if lab is not None:
+                        row["True Label"] = lab
+                    while self.q.qsize() > IMPORT_QUEUE_LIMIT and not self.stop_event.is_set():
+                        time.sleep(0.01)             # wait for the classifier: keeps memory flat on small servers
+                    self.q.put(row)
+                    done += 1
+                    if delay:
+                        self.progress["done"] = done
+                        time.sleep(delay)
+                self.progress["done"] = done
+                self.packets = done
+                self.prep_report = prep.report()
+            self.progress["done"] = done
+            self.progress["total"] = done if not self.stop_event.is_set() else self.progress["total"]
+            self.prep_report = prep.report()
+            self.extra["prep"] = self.prep_report
+
+        self._launch(producer)
+        return sid
+
     def _launch(self, producer):
         t = threading.Thread(target=self._supervise, args=(producer,), daemon=True)
         self.supervisor = t
@@ -396,11 +470,14 @@ class Engine:
             return {"running": self.running, "mode": self.mode, "source": self.source,
                     "session_id": self.session_id, "started": self.started, "ended": self.ended,
                     "flows": len(self.flows), "packets": self.packets, "open_flows": self.open_flows,
-                    "skipped": self.skipped, "queued": self.q.qsize(), "error": self.error}
+                    "skipped": self.skipped, "queued": self.q.qsize(), "error": self.error,
+                    "progress": self.progress, "prep": self.prep_report}
 
-    def flows_since(self, since):
+    def flows_since(self, since, limit=0):
         with self.lock:
-            return self.flows[max(0, since):], len(self.flows)
+            start = max(0, since)
+            end = start + limit if limit and limit > 0 else None
+            return self.flows[start:end], len(self.flows)
 
     def feature_vector(self, sid, seq):
         """Raw features of one flow: from memory for the current session, otherwise from its CSV."""
@@ -484,6 +561,9 @@ class StartReq(BaseModel):
     ipv6: bool = False
     shuffle: bool = True
     limit: int = 500
+    time_unit: str = "us"            # import mode: unit of the time columns in the file (us | ms | s)
+    fill: str = "none"               # import mode: none | zero | mean  (what to do with missing features)
+    label_col: str | None = None     # import mode: label column override (auto-detected when empty)
 
 
 def interface_list():
@@ -549,7 +629,8 @@ def create_app(model_dir="outputs", data_dir="."):
     @app.get("/api/model")
     def model_info():
         return {"classes": engine.classes, "benign": engine.benign, "n_features": len(engine.features),
-                "root": (hasattr(os, "geteuid") and os.geteuid() == 0), "data_dir": str(engine.data_dir.resolve())}
+                "root": (hasattr(os, "geteuid") and os.geteuid() == 0), "data_dir": str(engine.data_dir.resolve()),
+                "import_max": IMPORT_MAX_FLOWS}
 
     @app.get("/api/interfaces")
     def interfaces():
@@ -560,16 +641,17 @@ def create_app(model_dir="outputs", data_dir="."):
         def listing(folder, exts):
             return [{"name": p.name, "size": p.stat().st_size} for p in sorted(folder.iterdir())
                     if p.is_file() and p.suffix.lower() in exts]
-        return {"csv": listing(engine.demo_dir, {".csv"}), "pcap": listing(engine.pcap_dir, {".pcap", ".pcapng", ".cap"})}
+        return {"csv": listing(engine.demo_dir, {".csv"}), "pcap": listing(engine.pcap_dir, {".pcap", ".pcapng", ".cap"}),
+                "data": listing(engine.import_dir, da.DATA_EXTS)}
 
     @app.post("/api/upload")
     async def upload(request: Request, kind: str, name: str):
-        if kind not in ("csv", "pcap") or not SAFE_FILE.match(name) or name.startswith("."):
+        if kind not in ("csv", "pcap", "data") or not SAFE_FILE.match(name) or name.startswith("."):
             raise HTTPException(400, "bad file name or kind")
-        ok_ext = {".csv"} if kind == "csv" else {".pcap", ".pcapng", ".cap"}
+        ok_ext = {"csv": {".csv"}, "pcap": {".pcap", ".pcapng", ".cap"}, "data": da.DATA_EXTS}[kind]
         if Path(name).suffix.lower() not in ok_ext:
             raise HTTPException(400, f"{kind} files must end with {', '.join(sorted(ok_ext))}")
-        dest = (engine.demo_dir if kind == "csv" else engine.pcap_dir) / name
+        dest = {"csv": engine.demo_dir, "pcap": engine.pcap_dir, "data": engine.import_dir}[kind] / name
         size = 0
         with open(dest, "wb") as f:
             async for chunk in request.stream():
@@ -582,6 +664,29 @@ def create_app(model_dir="outputs", data_dir="."):
         give_to_user(dest)
         return {"name": name, "size": size}
 
+    @app.delete("/api/files")
+    def delete_file(kind: str, name: str):
+        folder = {"csv": engine.demo_dir, "pcap": engine.pcap_dir, "data": engine.import_dir}.get(kind)
+        if folder is None or not SAFE_FILE.match(name) or Path(name).name != name or name.startswith("."):
+            raise HTTPException(400, "bad file name or kind")
+        target = folder / name
+        if not target.is_file():
+            raise HTTPException(404, "file not found")
+        if engine.running and engine.source == name:
+            raise HTTPException(409, "This file is in use by the running session.")
+        target.unlink()
+        return {"deleted": name}
+
+    @app.get("/api/import/preview")
+    def import_preview(file: str, time_unit: str = "us", fill: str = "none", label_col: str | None = None):
+        path = engine.import_dir / file
+        if not SAFE_FILE.match(file) or Path(file).name != file or not path.is_file():
+            raise HTTPException(404, "file not found in the imports folder")
+        if time_unit not in da.TIME_FACTORS or fill not in ("none", "zero", "mean"):
+            raise HTTPException(400, "bad time unit or fill option")
+        return da.inspect_file(str(path), engine.features, engine.nids.ranges, engine.classes,
+                               time_unit=time_unit, fill=fill, label_col=label_col or None)
+
     @app.post("/api/start")
     def start(req: StartReq):
         if req.mode == "live":
@@ -592,6 +697,9 @@ def create_app(model_dir="outputs", data_dir="."):
             sid = engine.start_pcap(req.file or "", req.speed or "10x", max(2.0, min(req.idle, 120.0)), req.ipv6)
         elif req.mode == "csv":
             sid = engine.start_csv(req.file or "", req.speed or "normal", req.shuffle, max(1, min(req.limit, 100000)))
+        elif req.mode == "import":
+            sid = engine.start_import(req.file or "", req.speed or "max", max(1, min(req.limit, IMPORT_MAX_FLOWS)),
+                                      req.time_unit, req.fill, req.label_col)
         else:
             raise HTTPException(400, "unknown mode")
         return {"session_id": sid}
@@ -606,8 +714,8 @@ def create_app(model_dir="outputs", data_dir="."):
         return engine.status()
 
     @app.get("/api/live")
-    def live(since: int = 0):
-        flows, total = engine.flows_since(since)
+    def live(since: int = 0, limit: int = 0):
+        flows, total = engine.flows_since(since, limit)
         return {"status": engine.status(), "flows": flows, "total": total}
 
     @app.get("/api/explain")
